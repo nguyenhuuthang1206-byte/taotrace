@@ -19,4 +19,4 @@ jobs:
       - run: pip install .
       - run: python -m unittest discover -s tests -v
       - run: taotrace errors SettingWeightsTooFast
-      - run: taotrace explain "Module { index: 7, error: [29, 0, 0, 0] }"
+      - run: 'taotrace explain "Module { index: 7, error: [29, 0, 0, 0] }"'
