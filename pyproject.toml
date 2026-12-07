@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "taotrace"
+version = "0.1.0"
+description = "Explain why a Bittensor miner, validator or extrinsic failed. Read-only, no wallet."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = ["async-substrate-interface>=2.2,<3"]
+keywords = ["bittensor", "subtensor", "debugging", "validator", "miner"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Software Development :: Debuggers",
+]
+
+[project.scripts]
+taotrace = "taotrace.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/nguyenhuuthang1206-byte/taotrace"
+
+[tool.setuptools]
+packages = ["taotrace"]
+
+[tool.setuptools.package-data]
+taotrace = ["data/*.json"]

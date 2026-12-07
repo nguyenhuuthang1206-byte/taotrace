@@ -1,0 +1,48 @@
+name: TaoTrace neuron check
+description: Fail a workflow when a Bittensor miner or validator is unregistered, rate-limited, stale or at prune risk.
+branding:
+  icon: activity
+  color: gray-dark
+inputs:
+  netuid:
+    description: Subnet id
+    required: true
+  hotkey:
+    description: SS58 hotkey to check
+    required: true
+  network:
+    description: finney, test, archive or a ws(s):// URL
+    default: finney
+  fail-on:
+    description: "Lowest level that fails the job: warn or fail"
+    default: fail
+outputs:
+  result:
+    description: ok, info, warn or fail
+    value: ${{ steps.run.outputs.result }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: pip install "${{ github.action_path }}"
+    - id: run
+      shell: bash
+      env:
+        NETUID: ${{ inputs.netuid }}
+        HOTKEY: ${{ inputs.hotkey }}
+        NETWORK: ${{ inputs.network }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set +e
+        taotrace --network "$NETWORK" --json why --netuid "$NETUID" --hotkey "$HOTKEY" > taotrace.json
+        code=$?
+        set -e
+        result=$(python -c "import json;print(json.load(open('taotrace.json'))['worst'])" 2>/dev/null || echo error)
+        echo "result=$result" >> "$GITHUB_OUTPUT"
+        taotrace --network "$NETWORK" --no-color why --netuid "$NETUID" --hotkey "$HOTKEY" >> "$GITHUB_STEP_SUMMARY" || true
+        if [ "$code" -ge 3 ]; then echo "::error::cannot reach $NETWORK"; exit 1; fi
+        if [ "$FAIL_ON" = "warn" ] && [ "$code" -ge 1 ]; then exit 1; fi
+        if [ "$code" -ge 2 ]; then exit 1; fi
