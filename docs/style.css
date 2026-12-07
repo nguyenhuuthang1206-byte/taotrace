@@ -29,7 +29,7 @@ nav .gh { color: var(--ink); border: 1px solid var(--line); padding: 4px 12px; b
 h1 { font-size: clamp(36px, 5.2vw, 60px); line-height: 1.08; letter-spacing: -.02em; margin: 0 0 20px; font-weight: 600; }
 .lead { font-size: 19px; color: #d4d4d8; max-width: 760px; margin: 0 0 28px; }
 .lead em { color: var(--ink); font-style: normal; border-bottom: 1px solid var(--dim); }
-.install { display: flex; gap: 8px; align-items: stretch; max-width: 760px; }
+.install { display: flex; gap: 8px; align-items: stretch; max-width: 760px; min-width: 0; }
 .install code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 12px 14px; font-size: 14px; }
 .btn { font: 500 14px var(--sans); color: var(--ink); background: transparent; border: 1px solid var(--line);
   border-radius: 8px; padding: 0 16px; cursor: pointer; }
@@ -98,4 +98,7 @@ h2 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 8px; font-weight: 600;
   .card dd { margin-bottom: 8px; }
   .term { font-size: 12px; padding: 16px; }
   .facts { gap: 18px; }
+  .install { width: 100%; }
+  .install code { min-width: 0; overflow-x: auto; }
+  .lead code { overflow-wrap: anywhere; }
 }
