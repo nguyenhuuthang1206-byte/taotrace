@@ -35,7 +35,7 @@ SubtensorModule.SettingWeightsTooFast  (pallet 7, error 29, runtime 498)
 
 All three are real runs against Finney mainnet on 2026-12-07 (`why` ~12 s, `decode` ~13 s, `explain` offline).
 
-**Try it in the browser:** https://nguyenhuuthang1206-byte.github.io/taotrace/ (paste an error, decoded client-side).
+**Try it in the browser:** https://nguyenhuuthang1206-byte.github.io/taotrace/ (paste an error, decoded client-side) · **Demo video (2:12):** https://youtu.be/3IOEYKzv4w4
 
 Built for the 2026 Bittensor Global Hackathon, Track 2 (Developer Tools & Infrastructure), category
 *Testnet explorers and debugging: troubleshooting for transactions, network calls and weight updates*.
