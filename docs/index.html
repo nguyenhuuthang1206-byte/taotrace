@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>TaoTrace · why did my Bittensor call fail?</title>
+<meta name="description" content="Explain why a Bittensor miner, validator or extrinsic failed, with the fix. Read-only CLI, library and GitHub Action.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="brand" href="#top"><span class="tau">τ</span>TaoTrace</a>
+    <nav>
+      <a href="#decode">Decode</a>
+      <a href="#runs">Real runs</a>
+      <a href="#ci">CI</a>
+      <a class="gh" href="https://github.com/nguyenhuuthang1206-byte/taotrace">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero wrap">
+    <p class="kicker">Bittensor developer tool · read-only · no wallet</p>
+    <h1>Why did my Bittensor call fail?</h1>
+    <p class="lead">The chain answers <code>Module { index: 7, error: [29, 0, 0, 0] }</code>. TaoTrace answers
+      <em>“you set weights 74 blocks after the last update; the next window opens at block 9669430”</em>,
+      and tells you what to change.</p>
+    <div class="install">
+      <code id="pip">pip install git+https://github.com/nguyenhuuthang1206-byte/taotrace</code>
+      <button class="btn" id="copy" type="button">Copy</button>
+    </div>
+    <ul class="facts">
+      <li><b id="f-err">472</b> runtime errors decoded</li>
+      <li><b id="f-hint">44</b> with a written fix</li>
+      <li><b>1</b> dependency</li>
+      <li><b>0</b> keys needed</li>
+    </ul>
+  </section>
+
+  <section id="decode" class="panel wrap">
+    <div class="head">
+      <h2>Decode an error</h2>
+      <p>Paste what btcli, the SDK or a node log printed. Decoded here in your browser, against runtime
+        <span id="spec">498</span>, the same way <code>taotrace explain</code> does offline.</p>
+    </div>
+    <form id="f" autocomplete="off">
+      <label for="q" class="sr">Error</label>
+      <input id="q" name="q" spellcheck="false" placeholder="Module { index: 7, error: [29, 0, 0, 0] }">
+      <button class="btn solid" type="submit">Explain</button>
+    </form>
+    <div class="chips" id="chips">
+      <span>Try:</span>
+      <button type="button" data-q="Module { index: 7, error: [29, 0, 0, 0] }">set_weights too fast</button>
+      <button type="button" data-q="{'Module': {'index': 7, 'error': '0x04000000'}}">not registered on subnet</button>
+      <button type="button" data-q="7:0x86000000">mainnet block 9669113</button>
+      <button type="button" data-q="IncorrectWeightVersionKey">version key</button>
+      <button type="button" data-q="CommitRevealEnabled">commit-reveal</button>
+    </div>
+    <div id="out" class="out" aria-live="polite"></div>
+  </section>
+
+  <section id="runs" class="wrap">
+    <div class="head">
+      <h2>Real runs on Finney mainnet</h2>
+      <p>Unedited output, 7 December 2026. A neuron diagnosis takes about 12 seconds on a public node.</p>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-t="t-why">why · rate-limited validator</button>
+      <button role="tab" aria-selected="false" data-t="t-dec">decode · failed extrinsic</button>
+      <button role="tab" aria-selected="false" data-t="t-ok">why · healthy miner</button>
+    </div>
+<pre class="term" id="t-why"><span class="pr">$</span> taotrace why --netuid 1 --uid 26
+taotrace why · subnet 1 · UID 26 · block 9669404
+  <span class="ok">OK  </span>  Registered as UID 26 of 256 on subnet 1.
+  <span class="ok">OK  </span>  Immunity ended 2622036 blocks ago; the neuron competes normally.
+  <span class="warn">WARN</span>  Rate limited: last weights at block 9669330; the next set_weights is accepted from
+        block 9669430 (in 26 blocks, ~5 min). Earlier calls fail with SettingWeightsTooFast.
+        <span class="fix">fix: Wait for that block, or make the validator loop respect WeightsSetRateLimit.</span>
+  <span class="info">INFO</span>  Commit-reveal is on: weights are committed first and only count after the reveal;
+        a plain set_weights is rejected.
+  <span class="info">INFO</span>  Subnet expects weights version key ≥ 21706; older validator code fails with
+        IncorrectWeightVersionKey.
+  <span class="ok">OK  </span>  Incentive rank #5 of 256 (higher incentive than 251 neurons).
+result: <span class="warn">warn</span>   <span class="dim"># exit code 1</span></pre>
+<pre class="term" id="t-dec" hidden><span class="pr">$</span> taotrace decode --block 9669113
+taotrace decode · block 9669113
+  #9669113-15  SubtensorModule.clear_coldkey_swap_announcement  ->  <span class="fail">ColdkeySwapClearTooEarly</span>
+        signer: 5G4DTNmGcs2QsCcgZKkXWd9dz2o3oCsabkJPJDosZVUF5vER
+        chain docs: Coldkey swap clear too early.
+        why: The coldkey swap announcement cannot be cleared yet; the announcement delay has not passed.
+        <span class="fix">fix: Wait until the swap announcement's delay has elapsed, then clear it.</span>
+<span class="dim"># exit code 2 — failures found</span></pre>
+<pre class="term" id="t-ok" hidden><span class="pr">$</span> taotrace why --netuid 1 --uid 5
+taotrace why · subnet 1 · UID 5 · block 9669319
+  <span class="ok">OK  </span>  Registered as UID 5 of 256 on subnet 1.
+  <span class="ok">OK  </span>  Immunity ended 98715 blocks ago; the neuron competes normally.
+  <span class="ok">OK  </span>  Weights can be set now (last update 105915 blocks ago, limit 100).
+  <span class="info">INFO</span>  Commit-reveal is on: weights are committed first and only count after the reveal.
+  <span class="info">INFO</span>  Subnet expects weights version key ≥ 21706.
+  <span class="ok">OK  </span>  Incentive rank #4 of 256 (higher incentive than 252 neurons).
+  <span class="info">INFO</span>  No axon is served, but the miner earns incentive, so this subnet does not query
+        miners through axons.
+result: <span class="info">info</span>   <span class="dim"># exit code 0</span></pre>
+  </section>
+
+  <section id="ci" class="wrap split">
+    <div>
+      <h2>Watch your hotkey from CI</h2>
+      <p>The GitHub Action runs <code>taotrace why</code> on a schedule, writes the report to the job summary
+        and fails the job when your validator falls behind. Exit codes are stable: 0 ok, 1 warning, 2 failure,
+        3 cannot reach the node.</p>
+      <ul class="cmds">
+        <li><code>why</code> registration, immunity, next weights block, commit-reveal, version key, prune risk, axon</li>
+        <li><code>decode</code> / <code>scan</code> failed extrinsics in a block or range, <code>--pallet</code> filter</li>
+        <li><code>explain</code> / <code>errors</code> offline reference</li>
+      </ul>
+    </div>
+<pre class="term small">on:
+  schedule: [{ cron: "*/30 * * * *" }]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: nguyenhuuthang1206-byte/taotrace@v0.2.0
+        with:
+          netuid: 1
+          hotkey: 5F...yourHotkey
+          fail-on: warn</pre>
+  </section>
+
+  <section class="wrap how">
+    <h2>How it works</h2>
+    <ol>
+      <li><b>Reads, never signs.</b> Two batched storage reads per neuron through
+        <code>async-substrate-interface</code>; no wallet, mnemonic or key is ever asked for.</li>
+      <li><b>Errors from the live runtime.</b> A failed call is a <code>System.ExtrinsicFailed</code> event with a
+        pallet index and an error byte. TaoTrace maps them through the node's own metadata, so new runtime errors
+        decode without a release.</li>
+      <li><b>Polite to public nodes.</b> One request per second with retry and backoff; the error table is cached
+        per runtime version.</li>
+    </ol>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <span>TaoTrace <span id="ver">0.2.0</span> · MIT · built for the 2026 Bittensor Global Hackathon, Track 2</span>
+  <span>Data: Bittensor chain via public Opentensor endpoints</span>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

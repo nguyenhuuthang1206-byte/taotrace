@@ -35,6 +35,8 @@ SubtensorModule.SettingWeightsTooFast  (pallet 7, error 29, runtime 498)
 
 All three are real runs against Finney mainnet on 2026-12-07 (`why` ~12 s, `decode` ~13 s, `explain` offline).
 
+**Try it in the browser:** https://nguyenhuuthang1206-byte.github.io/taotrace/ (paste an error, decoded client-side).
+
 Built for the 2026 Bittensor Global Hackathon, Track 2 (Developer Tools & Infrastructure), category
 *Testnet explorers and debugging: troubleshooting for transactions, network calls and weight updates*.
 
@@ -130,6 +132,7 @@ CLI / Action / library
 ```bash
 python -m unittest discover -s tests -v
 python scripts/dump_metadata.py            # refresh the bundled error snapshot
+python scripts/build_site.py               # rebuild docs/data.json for the demo page
 ```
 
 The tests run offline against a fake node, plus real mainnet blocks captured in `tests/fixtures/`.
