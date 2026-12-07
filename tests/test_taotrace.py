@@ -82,7 +82,7 @@ def levels(rep):
 
 
 TABLE = {
-    7: {"pallet": "SubtensorModule", "errors": {"6": {"name": "SettingWeightsTooFast", "docs": "too fast"},
+    7: {"pallet": "SubtensorModule", "errors": {"29": {"name": "SettingWeightsTooFast", "docs": "too fast"},
                                                 "1": {"name": "HotKeyNotRegisteredInSubNet", "docs": ""}}},
 }
 
@@ -98,9 +98,9 @@ def failed_block():
          "attributes": {}},
         {"phase": {"ApplyExtrinsic": 1}, "extrinsic_idx": 1,
          "event": {"module_id": "System", "event_id": "ExtrinsicFailed",
-                   "attributes": {"dispatch_error": {"Module": {"index": 7, "error": "0x06000000"}}}},
+                   "attributes": {"dispatch_error": {"Module": {"index": 7, "error": "0x1d000000"}}}},
          "module_id": "System", "event_id": "ExtrinsicFailed",
-         "attributes": {"dispatch_error": {"Module": {"index": 7, "error": "0x06000000"}}}},
+         "attributes": {"dispatch_error": {"Module": {"index": 7, "error": "0x1d000000"}}}},
     ]
     return exts, events
 
@@ -172,7 +172,7 @@ class TestDecode(unittest.TestCase):
 
     def test_error_shapes(self):
         self.assertEqual(resolve_error({"Module": [7, "0x01000000"]}, TABLE)[1], "HotKeyNotRegisteredInSubNet")
-        self.assertEqual(resolve_error({"Module": {"index": 7, "error": 6}}, TABLE)[1], "SettingWeightsTooFast")
+        self.assertEqual(resolve_error({"Module": {"index": 7, "error": 29}}, TABLE)[1], "SettingWeightsTooFast")
         self.assertEqual(resolve_error({"Module": {"index": 9, "error": "0x00"}}, TABLE)[1],
                          "Module(index=9, error=0x00)")
         self.assertEqual(resolve_error({"Module": {"index": 7, "error": "0x2a"}}, TABLE)[1], "UnknownError#42")
@@ -252,3 +252,118 @@ class TestRealFixtures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- v0.2.0 -----------------------------------------------------------------
+from taotrace.explain import explain, parse_error_ref  # noqa: E402
+from taotrace.render import markdown  # noqa: E402
+from taotrace.ss58 import check_ss58  # noqa: E402
+from taotrace.chain import ChainError  # noqa: E402
+
+REAL_HK = "5Hdisv51UWNcRxk6z796TpcymWBeAYoXLEbrRCphPzx8fuL2"
+
+
+class MultiSubstrate(FakeSubstrate):
+    """Adds query_multi so the batched path is exercised too."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.multi_calls = 0
+
+    def create_storage_key(self, pallet, item, params, block_hash=None):
+        return (item,) + tuple(params)
+
+    def query_multi(self, keys, block_hash=None):
+        self.multi_calls += 1
+        return [(k, self.storage.get(k)) for k in keys]
+
+
+class TestV020(unittest.TestCase):
+    def test_negative_uid(self):
+        rep = diagnose(chain(subnet()), 1, uid=-1)
+        self.assertEqual(rep.worst, "fail")
+        self.assertEqual(rep.findings[0].check, "input")
+        with self.assertRaises(SystemExit):
+            main(["why", "--netuid", "1", "--uid", "-1"])
+
+    def test_batched_reads(self):
+        fake = MultiSubstrate(subnet())
+        c = Chain("fake://", substrate=fake, min_interval=0)
+        rep = diagnose(c, 1, hotkey=HK)
+        self.assertEqual(rep.uid, 2)
+        self.assertEqual(fake.multi_calls, 2)          # subnet batch + neuron batch
+        self.assertLessEqual(c.calls, 4)                # head + 2 batches (+ nothing individual)
+        self.assertEqual(levels(rep)["set_weights"], "warn")
+
+    def test_rank_from_top(self):
+        rep = diagnose(chain(subnet()), 1, uid=2)       # incentive 500 is the highest of [0,10,500,40]
+        f = next(x for x in rep.findings if x.check == "prune_risk")
+        self.assertIn("#1 of 4", f.message)
+        self.assertEqual(f.data["rank_from_top"], 1)
+
+    def test_ss58(self):
+        self.assertEqual(check_ss58(REAL_HK), REAL_HK)
+        for bad in ("NOT_A_VALID_HOTKEY", REAL_HK[:-1] + "3", REAL_HK[:30], "0" * 48):
+            with self.assertRaises(ValueError):
+                check_ss58(bad)
+
+    def test_invalid_hotkey_fails_fast_without_network(self):
+        from taotrace import cli
+        orig = cli.Chain
+        cli.Chain = lambda net: self.fail("must not connect")
+        try:
+            self.assertEqual(main(["why", "--netuid", "1", "--hotkey", "NOT_A_VALID_HOTKEY"]), 3)
+        finally:
+            cli.Chain = orig
+
+    def test_flags_after_subcommand(self):
+        from taotrace.cli import build_parser
+        a = build_parser().parse_args(["why", "--netuid", "1", "--uid", "5", "--json", "--network", "test"])
+        self.assertTrue(a.json)
+        self.assertEqual(a.network, "test")
+        a = build_parser().parse_args(["--json", "--network", "archive", "why", "--netuid", "1", "--uid", "5"])
+        self.assertTrue(a.json)
+        self.assertEqual(a.network, "archive")          # subparser must not reset the global value
+        a = build_parser().parse_args(["why", "--netuid", "1", "--uid", "5"])
+        self.assertFalse(a.json)
+        self.assertEqual(a.network, "finney")
+
+    def test_future_block_message(self):
+        c = chain(subnet(), head=1000)
+        with self.assertRaises(ChainError) as e:
+            c.block_hash(5000)
+        self.assertIn("in the future", str(e.exception))
+        self.assertIn("#1000", str(e.exception))
+
+    def test_explain_forms(self):
+        for ref in ("Module { index: 7, error: [29, 0, 0, 0] }", "{'Module': {'index': 7, 'error': '0x1d000000'}}",
+                    "7:0x1d000000", "7:29", "7/29", "SubtensorModule.SettingWeightsTooFast", "SettingWeightsTooFast"):
+            r = explain(ref)
+            self.assertTrue(r["found"], ref)
+            self.assertEqual(r["error"], "SettingWeightsTooFast", ref)
+            self.assertIn("WeightsSetRateLimit", r["why"])
+        self.assertFalse(explain("7:250")["found"])
+        with self.assertRaises(ValueError):
+            parse_error_ref("what happened?")
+        self.assertEqual(main(["explain", "7:0x1d000000"]), 0)
+        self.assertEqual(main(["explain", "7:250"]), 2)
+
+    def test_render_markdown(self):
+        rep = diagnose(chain(subnet()), 1, hotkey=HK).to_dict()
+        md = markdown(rep)
+        self.assertIn("| ⚠️ | set_weights |", md)
+        self.assertIn("**result: warn**", md)
+        self.assertTrue(all(row.count("|") >= 5 for row in md.splitlines() if row.startswith("| ")))
+
+    def test_scan_pallet_filter(self):
+        exts, events = failed_block()
+        c = chain(subnet(), blocks={42: (exts, events)})
+        c.error_table = lambda: TABLE
+        from taotrace import cli
+        orig = cli.Chain
+        cli.Chain = lambda net: c
+        try:
+            self.assertEqual(main(["scan", "--from", "42", "--to", "42", "--pallet", "Contracts"]), 0)
+            self.assertEqual(main(["scan", "--from", "42", "--to", "42", "--pallet", "SubtensorModule"]), 2)
+        finally:
+            cli.Chain = orig

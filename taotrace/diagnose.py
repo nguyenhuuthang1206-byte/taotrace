@@ -69,13 +69,38 @@ def _at(vec: list, i: int, default=None):
     return vec[i] if 0 <= i < len(vec) else default
 
 
+SUBNET_ITEMS = ("SubnetworkN", "ImmunityPeriod", "LastUpdate", "WeightsSetRateLimit", "Tempo", "ValidatorPermit",
+                "CommitRevealWeightsEnabled", "WeightsVersionKey", "Incentive", "Emission", "Burn")
+
+
 def diagnose(chain: Chain, netuid: int, hotkey: str | None = None, uid: int | None = None,
              block: int | None = None) -> Report:
     head = chain.head() if block is None else block
     bh = None if block is None else chain.block_hash(block)
-    q = lambda item, params=None, default=None: chain.query(item, params, block_hash=bh, default=default)
-
     rep = Report(network=chain.url, netuid=netuid, block=head, hotkey=hotkey, uid=uid)
+    if uid is not None and uid < 0:
+        rep.add("input", "fail", f"UID {uid} is negative; UIDs start at 0.", {"uid": uid})
+        return rep
+
+    # two batched round trips: subnet-wide items (+ the hotkey/uid lookup), then this neuron's items
+    cache: dict = {}
+
+    def prefetch(items):
+        cache.update(chain.query_many([(i, p) for i, p in items if (i, *p) not in cache], block_hash=bh))
+
+    def q(item, params=None, default=None):
+        key = (item, *(params or []))
+        if key not in cache:
+            cache[key] = chain.query(item, params, block_hash=bh)
+        v = cache[key]
+        return default if v is None else v
+
+    first = [(i, [netuid]) for i in SUBNET_ITEMS]
+    if hotkey is not None and uid is None:
+        first.append(("Uids", [netuid, hotkey]))
+    elif uid is not None and hotkey is None:
+        first.append(("Keys", [netuid, uid]))
+    prefetch(first)
 
     # subnet exists?
     n = q("SubnetworkN", [netuid], 0)
@@ -103,9 +128,12 @@ def diagnose(chain: Chain, netuid: int, hotkey: str | None = None, uid: int | No
         rep.add("input", "fail", "Give --hotkey or --uid.")
         return rep
     if uid >= n:
-        rep.add("registration", "fail", f"UID {uid} is out of range (subnet has {n} neurons).", {"n": n})
+        rep.add("registration", "fail", f"UID {uid} is out of range (subnet has {n} neurons, UIDs 0-{n - 1}).",
+                {"n": n})
         return rep
 
+    prefetch([("BlockAtRegistration", [netuid, uid])] + ([("Owner", [hotkey]), ("Axons", [netuid, hotkey])]
+                                                          if hotkey else []))
     owner = q("Owner", [hotkey]) if hotkey else None
     rep.add("registration", "ok", f"Registered as UID {uid} of {n} on subnet {netuid}.",
             {"uid": uid, "hotkey": hotkey, "coldkey": owner, "n": n})
@@ -168,7 +196,8 @@ def diagnose(chain: Chain, netuid: int, hotkey: str | None = None, uid: int | No
         mine = _at(incentive, uid, 0) or 0
         ranked = sorted(range(len(incentive)), key=lambda i: incentive[i])
         rank = ranked.index(uid) + 1 if uid < len(incentive) else None
-        d = {"incentive": mine, "rank_from_bottom": rank, "n": len(incentive),
+        top = sum(1 for v in incentive if v > mine) + 1
+        d = {"incentive": mine, "rank_from_bottom": rank, "rank_from_top": top, "n": len(incentive),
              "emission_tao": rao_to_tao(_at(emission, uid, 0))}
         if age >= immunity and rank is not None and rank <= max(1, len(incentive) // 20) and not has_permit:
             rep.add("prune_risk", "fail", f"High deregistration risk: incentive is in the bottom 5% "
@@ -180,7 +209,8 @@ def diagnose(chain: Chain, netuid: int, hotkey: str | None = None, uid: int | No
                     fix="Check the axon is served and reachable: `taotrace why` shows the axon below, and the "
                         "subnet's README lists the expected protocol version.")
         else:
-            rep.add("prune_risk", "ok", f"Incentive rank {rank} of {len(incentive)} from the bottom.", d)
+            rep.add("prune_risk", "ok", f"Incentive rank #{top} of {len(incentive)} (higher incentive than "
+                    f"{len(incentive) - top} neurons).", d)
 
     # axon
     axon = q("Axons", [netuid, hotkey]) if hotkey else None

@@ -12,6 +12,8 @@ from .chain import Chain, ChainError
 from .decode import failures_in_block, scan
 from .diagnose import diagnose
 from .hints import HINTS, hint_for
+from .explain import explain, parse_error_ref
+from .ss58 import check_ss58
 
 EXIT = {"ok": 0, "info": 0, "warn": 1, "fail": 2}
 MARK = {"ok": "OK  ", "info": "INFO", "warn": "WARN", "fail": "FAIL"}
@@ -83,12 +85,36 @@ def cmd_scan(a, chain: Chain) -> int:
             sys.stderr.flush()
 
     fails = scan(chain, start, end, table, signer=a.signer, netuid=a.netuid, progress=progress)
+    if a.pallet:
+        fails = [f for f in fails if (f.pallet or '').lower() == a.pallet.lower()]
     if not a.json:
         if sys.stderr.isatty():
             sys.stderr.write("\n")
         _p(f"taotrace scan · blocks {start}..{end}" + (f" · signer {a.signer}" if a.signer else ""))
     _print_failures(fails, a)
     return 2 if fails else 0
+
+
+def cmd_explain(a) -> int:
+    ref = " ".join(a.ref)
+    try:
+        r = explain(ref)
+    except ValueError as e:
+        _p(f"error: {e}")
+        return 3
+    if a.json:
+        _p(json.dumps(r, indent=2))
+        return 0 if r["found"] else 2
+    if not r["found"]:
+        _p(f"{ref}: not in the bundled error table (runtime {r['spec_version']}); "
+           "if the runtime upgraded, `taotrace decode` reads the live table")
+        return 2
+    _p(f"{r['pallet']}.{r['error']}  (pallet {r['pallet_index']}, error {r['error_index']}, runtime {r['spec_version']})")
+    if r["docs"]:
+        _p(f"  chain docs: {r['docs']}")
+    _p(f"  why: {r['why']}")
+    _p(f"  fix: {r['fix']}")
+    return 0
 
 
 def cmd_errors(a, chain: Chain | None) -> int:
@@ -108,33 +134,54 @@ def cmd_errors(a, chain: Chain | None) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="taotrace", description="Explain why a Bittensor miner, validator or "
-                                "extrinsic failed. Read-only: no wallet, no keys.")
-    p.add_argument("--version", action="version", version=f"taotrace {__version__}")
-    p.add_argument("--network", default="finney", help="finney (default), archive, test, or a ws(s):// URL")
-    p.add_argument("--json", action="store_true", help="machine-readable output")
-    p.add_argument("--no-color", dest="color", action="store_false")
-    sub = p.add_subparsers(dest="cmd", required=True)
+def _common(suppress: bool) -> argparse.ArgumentParser:
+    """Global flags, accepted before or after the subcommand (subparser copies must not reset them)."""
+    d = (lambda v: argparse.SUPPRESS) if suppress else (lambda v: v)
+    c = argparse.ArgumentParser(add_help=False)
+    c.add_argument("--network", default=d("finney"), help="finney (default), archive, test, or a ws(s):// URL")
+    c.add_argument("--json", action="store_true", default=d(False), help="machine-readable output")
+    c.add_argument("--no-color", dest="color", action="store_false", default=d(True))
+    return c
 
-    w = sub.add_parser("why", help="diagnose one neuron: registration, immunity, weights, prune risk, axon")
-    w.add_argument("--netuid", type=int, required=True)
+
+def _uint(v: str) -> int:
+    n = int(v)
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"must be 0 or more, got {n}")
+    return n
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="taotrace", parents=[_common(False)],
+                                description="Explain why a Bittensor miner, validator or extrinsic failed. "
+                                            "Read-only: no wallet, no keys.")
+    p.add_argument("--version", action="version", version=f"taotrace {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = [_common(True)]
+
+    w = sub.add_parser("why", parents=c, help="diagnose one neuron: registration, immunity, weights, prune risk, axon")
+    w.add_argument("--netuid", type=_uint, required=True)
     g = w.add_mutually_exclusive_group(required=True)
     g.add_argument("--hotkey")
-    g.add_argument("--uid", type=int)
-    w.add_argument("--block", type=int, help="diagnose as of an older block (needs --network archive)")
+    g.add_argument("--uid", type=_uint)
+    w.add_argument("--block", type=_uint, help="diagnose as of an older block (needs --network archive)")
 
-    d = sub.add_parser("decode", help="explain every failed extrinsic in one block")
-    d.add_argument("--block", type=int, required=True)
+    d = sub.add_parser("decode", parents=c, help="explain every failed extrinsic in one block")
+    d.add_argument("--block", type=_uint, required=True)
 
-    s = sub.add_parser("scan", help="find failed extrinsics over a block range")
-    s.add_argument("--last", type=int, default=50, help="scan the last N blocks (default 50)")
-    s.add_argument("--from", dest="start", type=int)
-    s.add_argument("--to", type=int)
+    s = sub.add_parser("scan", parents=c, help="find failed extrinsics over a block range")
+    s.add_argument("--last", type=_uint, default=50, help="scan the last N blocks (default 50)")
+    s.add_argument("--from", dest="start", type=_uint)
+    s.add_argument("--to", type=_uint)
     s.add_argument("--signer", help="only failures signed by (or about) this SS58 address")
-    s.add_argument("--netuid", type=int)
+    s.add_argument("--netuid", type=_uint)
+    s.add_argument("--pallet", help="only errors from this pallet, e.g. SubtensorModule (hides EVM/contract noise)")
 
-    e = sub.add_parser("errors", help="list known errors with explanations (offline)")
+    x = sub.add_parser("explain", parents=c, help="decode an error pasted from a log, offline: "
+                       "'Module { index: 7, error: [29, 0, 0, 0] }', '7:0x1d000000' or 'SettingWeightsTooFast'")
+    x.add_argument("ref", nargs="+")
+
+    e = sub.add_parser("errors", parents=c, help="list known errors with explanations (offline)")
     e.add_argument("name", nargs="?")
     return p
 
@@ -151,6 +198,15 @@ def main(argv=None) -> int:
         a.color = False
     if a.cmd == "errors":
         return cmd_errors(a, None)
+    if a.cmd == "explain":
+        return cmd_explain(a)
+    for addr in (getattr(a, "hotkey", None), getattr(a, "signer", None)):
+        if addr:
+            try:
+                check_ss58(addr)
+            except ValueError as e:
+                _p(f"error: invalid SS58 address '{addr}': {e}")
+                return 3
     chain = Chain(a.network)
     try:
         return {"why": cmd_why, "decode": cmd_decode, "scan": cmd_scan}[a.cmd](a, chain)

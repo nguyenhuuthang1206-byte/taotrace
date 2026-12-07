@@ -91,9 +91,15 @@ class Chain:
         return int(self._call(lambda: self.s.get_block_number(self.s.get_chain_head())))
 
     def block_hash(self, number: int) -> str:
+        if number < 0:
+            raise ChainError(f"block {number} is negative")
         h = self._call(self.s.get_block_hash, number)
         if not h:
-            raise ChainError(f"block {number} not found on {self.url} (older blocks need --network archive)")
+            head = self.head()
+            if number > head:
+                raise ChainError(f"block {number} is in the future (chain head is #{head})")
+            hint = "" if "archive" in self.url else " (older blocks need --network archive)"
+            raise ChainError(f"block {number} not found on {self.url}{hint}")
         return h
 
     def spec_version(self) -> int:
@@ -112,6 +118,30 @@ class Chain:
             raise
         v = getattr(r, "value", r)
         return default if v is None else v
+
+    def query_many(self, items: list[tuple[str, list]], block_hash: str | None = None) -> dict:
+        """Several SubtensorModule storage values in one RPC round trip: {(item, *params): value}.
+
+        Falls back to one query per item when the backend has no query_multi (or a key cannot be built,
+        e.g. an item that no longer exists in this runtime)."""
+        out: dict = {}
+        multi = getattr(self.s, "query_multi", None)
+        if multi is not None:
+            keys, wanted = [], []
+            for item, params in items:
+                try:
+                    keys.append(self.s.create_storage_key("SubtensorModule", item, params, block_hash=block_hash))
+                    wanted.append((item, *params))
+                except Exception:
+                    out[(item, *params)] = None
+            if keys:
+                res = self._call(multi, keys, block_hash=block_hash)
+                for key, (_, v) in zip(wanted, res):
+                    out[key] = getattr(v, "value", v)
+            return out
+        for item, params in items:
+            out[(item, *params)] = self.query(item, params, block_hash=block_hash)
+        return out
 
     # -- blocks with events ----------------------------------------------
     def block_with_events(self, number: int) -> tuple[list[dict], list[dict]]:

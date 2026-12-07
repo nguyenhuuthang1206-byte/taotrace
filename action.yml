@@ -40,9 +40,10 @@ runs:
         taotrace --network "$NETWORK" --json why --netuid "$NETUID" --hotkey "$HOTKEY" > taotrace.json
         code=$?
         set -e
+        # one chain query: the step summary is rendered from the same JSON
+        python -m taotrace.render taotrace.json >> "$GITHUB_STEP_SUMMARY" || true
         result=$(python -c "import json;print(json.load(open('taotrace.json'))['worst'])" 2>/dev/null || echo error)
         echo "result=$result" >> "$GITHUB_OUTPUT"
-        taotrace --network "$NETWORK" --no-color why --netuid "$NETUID" --hotkey "$HOTKEY" >> "$GITHUB_STEP_SUMMARY" || true
-        if [ "$code" -ge 3 ]; then echo "::error::cannot reach $NETWORK"; exit 1; fi
+        if [ "$code" -ge 3 ]; then echo "::error::taotrace could not run (network or input): $(cat taotrace.json)"; exit 1; fi
         if [ "$FAIL_ON" = "warn" ] && [ "$code" -ge 1 ]; then exit 1; fi
         if [ "$code" -ge 2 ]; then exit 1; fi

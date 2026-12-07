@@ -4,8 +4,8 @@
 
 ## Problem
 Every Bittensor operator hits the same wall: `set_weights` fails, a miner's incentive drops to zero, a
-registration bounces. The chain answers with `Module { index: 7, error: 0x06000000 }`. Turning that into
-"you set weights 40 blocks too early, the next window opens at block 9668740" means reading pallet source,
+registration bounces. The chain answers with `Module { index: 7, error: 0x1d000000 }`. Turning that into
+"you set weights too early (SettingWeightsTooFast); the next window opens at block N" means reading pallet source,
 querying half a dozen storage items and doing block arithmetic by hand. Discord help channels are full of these
 questions, and existing tools in this hackathon mostly score subnet *health* or simulate consensus; none
 explains a single neuron's failure.
